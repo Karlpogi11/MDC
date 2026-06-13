@@ -254,7 +254,7 @@ function fmtDate(iso: string) {
 
 function Panel({ title, subtitle, action, children, noPad }: { title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; noPad?: boolean }) {
   return (
-    <div style={{ background: "var(--bg-surface)", border: `1px solid ${BORDER}`, borderRadius: "var(--radius)", boxShadow: "0 1px 3px rgba(0,0,0,.04)" }}>
+    <div style={{ minWidth: 0, background: "var(--bg-surface)", border: `1px solid ${BORDER}`, borderRadius: "var(--radius)", boxShadow: "0 1px 3px rgba(0,0,0,.04)" }}>
       <div style={{ padding: "16px 20px", borderBottom: `1px solid ${BORDER}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontSize: 13, fontWeight: 700, color: INK, letterSpacing: "-0.01em" }}>{title}</div>
@@ -356,8 +356,16 @@ function SeriesChips({ list, selected, onChange }: {
 // ── Enterprise SVG Charts ─────────────────────────────────────────────────────
 
 const W = 600;
-/** Area + line chart — enterprise time series with typography hierarchy */
-function AreaChart({ data, keys, height = 200 }: {
+
+function formatCompactNumber(value: number) {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
+  if (abs >= 1_000) return `${(value / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+  return value.toLocaleString();
+}
+
+/** Area + line chart — compact, responsive, and label-safe */
+function AreaChart({ data, keys, height = 190 }: {
   data: Record<string, string | number>[];
   keys: { key: string; label: string; color: string }[];
   height?: number;
@@ -367,17 +375,17 @@ function AreaChart({ data, keys, height = 200 }: {
   if (data.length === 1) {
     const month = String(data[0].month ?? data[0].site ?? "");
     return (
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height, gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, alignItems: "stretch", minHeight: height }}>
         {keys.map((k) => (
-          <div key={k.key} style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 36, fontWeight: 800, color: INK, letterSpacing: "-1px" }}>{Number(data[0][k.key] ?? 0).toLocaleString()}</div>
-            <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>{k.label} · {month}</div>
+          <div key={k.key} style={{ display: "flex", flexDirection: "column", justifyContent: "center", minHeight: height - 24, padding: "14px 16px", background: "var(--bg-surface-elevated)", border: `1px solid ${BORDER}`, borderRadius: "var(--radius)" }}>
+            <div style={{ fontSize: 30, fontWeight: 800, color: INK, letterSpacing: "-0.04em", lineHeight: 1 }}>{Number(data[0][k.key] ?? 0).toLocaleString()}</div>
+            <div style={{ fontSize: 11, color: MUTED, marginTop: 6, lineHeight: 1.4 }}>{k.label} · {month}</div>
           </div>
         ))}
       </div>
     );
   }
-  const pad = { t: 24, r: 24, b: 44, l: 52 };
+  const pad = { t: 18, r: 20, b: 34, l: 46 };
   const cw = W - pad.l - pad.r;
   const ch = height - pad.t - pad.b;
   const maxVal = Math.max(...data.flatMap((d) => keys.map((k) => Number(d[k.key] ?? 0))), 1);
@@ -389,17 +397,21 @@ function AreaChart({ data, keys, height = 200 }: {
   const ticks = 4;
   const px = (i: number) => pad.l + (i / (data.length - 1 || 1)) * cw;
   const py = (v: number) => pad.t + ch - (v / niceMax) * ch;
+  const dense = data.length > 10;
+  const labelStep = data.length > 24 ? 4 : data.length > 12 ? 3 : 2;
+  const showPeak = keys.length === 1 && data.length <= 8;
 
   // Peak index for annotation
-  const peakIdx = data.reduce((best, d, i) => {
-    const v = keys.reduce((s, k) => s + Number(d[k.key] ?? 0), 0);
-    const bv = keys.reduce((s, k) => s + Number(data[best][k.key] ?? 0), 0);
+  const peakIdx = showPeak ? data.reduce((best, d, i) => {
+    const v = Number(d[keys[0].key] ?? 0);
+    const bv = Number(data[best][keys[0].key] ?? 0);
     return v > bv ? i : best;
-  }, 0);
-  const peakVal = keys.reduce((s, k) => s + Number(data[peakIdx][k.key] ?? 0), 0);
-  const peakLabel = peakVal >= 1000000 ? `${(peakVal/1000000).toFixed(1)}M` : peakVal >= 1000 ? `${(peakVal/1000).toFixed(1)}k` : peakVal.toLocaleString();
-  const peakX = px(peakIdx); const peakY = py(peakVal);
-  const flipPeak = peakX > W * 0.65;
+  }, 0) : 0;
+  const peakVal = showPeak ? Number(data[peakIdx][keys[0].key] ?? 0) : 0;
+  const peakLabel = showPeak ? formatCompactNumber(peakVal) : "";
+  const peakX = showPeak ? px(peakIdx) : 0;
+  const peakY = showPeak ? py(peakVal) : 0;
+  const flipPeak = showPeak ? peakX > W * 0.68 : false;
 
   return (
     <svg viewBox={`0 0 ${W} ${height}`} style={{ width: "100%", display: "block" }}>
@@ -417,13 +429,13 @@ function AreaChart({ data, keys, height = 200 }: {
       {Array.from({ length: ticks + 1 }, (_, i) => {
         const v = (niceMax / ticks) * (ticks - i);
         const y = pad.t + (ch / ticks) * i;
-        const lbl = v >= 1000000 ? `${(v/1000000).toFixed(1)}M` : v >= 1000 ? `${(v/1000).toFixed(v%1000===0?0:1)}k` : String(Math.round(v));
+        const lbl = formatCompactNumber(Math.round(v));
         return (
           <g key={i}>
             <line x1={pad.l} x2={W - pad.r} y1={y} y2={y}
               stroke="currentColor" strokeOpacity={i === ticks ? 0.15 : 0.07} strokeWidth={i === ticks ? 1 : 0.75} />
             {/* Y labels: 9px, 70% opacity — supporting info */}
-            <text x={pad.l - 8} y={y + 4} textAnchor="end" fontSize={9} fill="currentColor" opacity={0.4} fontFamily="system-ui">{lbl}</text>
+            <text x={pad.l - 8} y={y + 3} textAnchor="end" fontSize={8} fill="currentColor" opacity={0.4} fontFamily="system-ui">{lbl}</text>
           </g>
         );
       })}
@@ -443,12 +455,16 @@ function AreaChart({ data, keys, height = 200 }: {
         return <path key={k.key} d={d} fill="none" stroke={k.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />;
       })}
 
-      {/* Peak annotation — LARGE value (dominant), tiny "peak" label (supporting) */}
-      <circle cx={peakX} cy={peakY} r={4} fill={keys[0].color} stroke="currentColor" strokeOpacity={0.3} strokeWidth={2} />
-      <text x={peakX + (flipPeak ? -10 : 10)} y={peakY - 10} textAnchor={flipPeak ? "end" : "start"}
-        fontSize={15} fontWeight="800" fill="currentColor" fontFamily="system-ui" letterSpacing="-0.5">{peakLabel}</text>
-      <text x={peakX + (flipPeak ? -10 : 10)} y={peakY + 4} textAnchor={flipPeak ? "end" : "start"}
-        fontSize={9} fill={MUTED} opacity={0.6} fontFamily="system-ui">peak</text>
+      {showPeak && (
+        <>
+          {/* Peak annotation only on sparse, single-series charts to avoid clutter */}
+          <circle cx={peakX} cy={peakY} r={4} fill={keys[0].color} stroke="currentColor" strokeOpacity={0.3} strokeWidth={2} />
+          <text x={peakX + (flipPeak ? -10 : 10)} y={peakY - 10} textAnchor={flipPeak ? "end" : "start"}
+            fontSize={14} fontWeight="800" fill="currentColor" fontFamily="system-ui" letterSpacing="-0.4">{peakLabel}</text>
+          <text x={peakX + (flipPeak ? -10 : 10)} y={peakY + 4} textAnchor={flipPeak ? "end" : "start"}
+            fontSize={9} fill={MUTED} opacity={0.6} fontFamily="system-ui">peak</text>
+        </>
+      )}
 
       {/* Last point dot */}
       {keys.map((k) => {
@@ -460,21 +476,22 @@ function AreaChart({ data, keys, height = 200 }: {
       {data.map((d, i) => {
         const lbl = String(d.month ?? d.site ?? "").slice(0, 7); // "2025-07"
         const [yr, mo] = lbl.split("-");
-        const isJan = mo === "01";
+        const monthIndex = Number.parseInt(mo, 10);
+        if (!yr || !Number.isFinite(monthIndex) || monthIndex < 1 || monthIndex > 12) return null;
+        const isJan = monthIndex === 1;
         const isFirst = i === 0;
         const isLast = i === data.length - 1;
-        const dense = data.length > 14;
         const show = dense
-          ? (isJan || isFirst || isLast || i % 3 === 0)
+          ? (isJan || isFirst || isLast || i % labelStep === 0)
           : true;
         if (!show) return null;
-        const monthName = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][parseInt(mo, 10) - 1] ?? mo;
+        const monthName = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][monthIndex - 1] ?? mo;
         const display = (isJan || isFirst) ? `${monthName} ${yr}` : monthName;
         return (
           <g key={i}>
             {(isJan && !isFirst) && <line x1={px(i)} x2={px(i)} y1={pad.t + ch} y2={pad.t + ch + 4} stroke="currentColor" strokeOpacity={0.2} strokeWidth={1} />}
             <text x={px(i)} y={height - pad.b + 15} textAnchor="middle"
-              fontSize={(isJan || isFirst) ? 10 : 9}
+              fontSize={(isJan || isFirst) ? 9.5 : 8.5}
               fontWeight={(isJan || isFirst) ? "600" : "400"}
               fill="currentColor"
               opacity={(isJan || isFirst) ? 0.6 : 0.4}
@@ -498,86 +515,159 @@ function AreaChart({ data, keys, height = 200 }: {
   );
 }
 
-/** Ranked horizontal bar — two-line label: part# + description */
-function RankedBar({ data, height: _height }: { data: { name: string; value: number; label?: string }[]; height?: number }) {
+/** Ranked list — clear volume ranking without implying progress */
+function RankedBar({ data }: { data: { name: string; value: number; label?: string }[]; height?: number }) {
   if (!data.length) return <Empty />;
   const total = data.reduce((s, d) => s + d.value, 0);
-  const maxVal = Math.max(...data.map((d) => d.value), 1);
-  const rowH = 50;
-  const labelW = 188;
-  const svgW = 520;
-  const barEnd = svgW - 100;
-  const barW = barEnd - labelW;
-  const H = data.length * rowH + 4;
-
   return (
-    <svg viewBox={`0 0 ${svgW} ${H}`} style={{ width: "100%", display: "block" }}>
+    <div style={{ display: "grid", gap: 10 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "32px minmax(0, 1fr) auto auto",
+          gap: 10,
+          alignItems: "center",
+          padding: "0 0 2px",
+          color: MUTED,
+          fontSize: 10,
+          fontWeight: 700,
+          textTransform: "uppercase",
+          letterSpacing: "0.08em",
+        }}
+      >
+        <div />
+        <div />
+        <div style={{ textAlign: "right" }}>Count</div>
+        <div style={{ textAlign: "right" }}>%</div>
+      </div>
       {data.map((d, i) => {
-        const y = i * rowH;
-        const bw = Math.max(3, (d.value / maxVal) * barW);
         const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : "0";
         const desc = d.label && d.label !== d.name ? d.label : null;
         const displayName = desc ?? d.name;
-        const truncated = displayName.length > 26 ? displayName.slice(0, 26) + "…" : displayName;
         return (
-          <g key={i}>
-            {/* bar */}
-            <rect x={labelW} y={y + 6} width={barW} height={8} fill="#f1f5f9" rx={3} />
-            <rect x={labelW} y={y + 6} width={bw} height={8} fill={BLUE} rx={3} />
-            {/* rank */}
-            <text x={0} y={y + 42} fontSize={10} fontWeight="700" fill="#94a3b8" fontFamily="system-ui">#{i + 1}</text>
-            {/* part number (if has desc) */}
-            {desc && <text x={18} y={y + 28} fontSize={9} fill="#94a3b8" fontFamily="monospace">{d.name}</text>}
-            {/* name */}
-            <text x={18} y={desc ? y + 44 : y + 42} fontSize={11} fontWeight={i < 3 ? "600" : "400"} fill={INK} fontFamily="system-ui">{truncated}</text>
-            {/* value */}
-            <text x={barEnd + 10} y={desc ? y + 44 : y + 42} fontSize={11} fontWeight="600" fill={INK} fontFamily="system-ui">{d.value.toLocaleString()}</text>
-            {/* pct */}
-            <text x={svgW - 10} y={desc ? y + 44 : y + 42} textAnchor="end" fontSize={9} fill={MUTED} fontFamily="system-ui">{pct}%</text>
-          </g>
+          <div
+            key={`${d.name}-${i}`}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "32px minmax(0, 1fr) auto auto",
+              gap: 10,
+              alignItems: "center",
+              padding: "8px 0",
+              borderBottom: i < data.length - 1 ? `1px solid ${BORDER}` : "none",
+            }}
+          >
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 999,
+                display: "grid",
+                placeItems: "center",
+                background: "var(--bg-surface)",
+                border: `1px solid ${BORDER}`,
+                color: MUTED,
+                fontSize: 10,
+                fontWeight: 700,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              #{i + 1}
+            </div>
+
+            <div style={{ minWidth: 0 }}>
+              {desc && (
+                <div style={{ fontSize: 10, color: MUTED, fontFamily: "monospace", lineHeight: 1.3, overflowWrap: "anywhere" }}>
+                  {d.name}
+                </div>
+              )}
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: i < 3 ? 700 : 600,
+                  color: INK,
+                  lineHeight: 1.35,
+                  overflowWrap: "anywhere",
+                }}
+                title={displayName}
+              >
+                {displayName}
+              </div>
+            </div>
+
+            <div style={{ textAlign: "right", fontSize: 12, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>
+              {d.value.toLocaleString()}
+            </div>
+
+            <div style={{ textAlign: "right", fontSize: 10, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+              {pct}%
+            </div>
+          </div>
         );
       })}
-    </svg>
+    </div>
   );
 }
 
 function SiteBar({ data }: { data: { name: string; value: number }[] }) {
   if (!data.length) return <Empty />;
   const total = data.reduce((s, d) => s + d.value, 0);
-  const maxVal = Math.max(...data.map((d) => d.value), 1);
   const maxRows = 10;
   const top = data.length > maxRows
     ? [...data.slice(0, maxRows - 1), { name: "Other", value: data.slice(maxRows - 1).reduce((s, d) => s + d.value, 0) }]
     : data;
-  const rowH = 30;
-  const labelW = 150;
-  const svgW = 520;
-  const barEnd = 400;
-  const valEnd = 465;
-  const pctEnd = 510;
-  const barW = barEnd - labelW;
-  const H = top.length * rowH + 4;
 
   return (
-    <svg viewBox={`0 0 ${svgW} ${H}`} style={{ width: "100%", display: "block" }}>
+    <div style={{ display: "grid", gap: 10 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) auto auto",
+          gap: 10,
+          alignItems: "center",
+          padding: "0 0 2px",
+          color: MUTED,
+          fontSize: 10,
+          fontWeight: 700,
+          textTransform: "uppercase",
+          letterSpacing: "0.08em",
+        }}
+      >
+        <div />
+        <div style={{ textAlign: "right" }}>Count</div>
+        <div style={{ textAlign: "right" }}>%</div>
+      </div>
       {top.map((d, i) => {
-        const y = i * rowH;
-        const bw = Math.max(2, (d.value / maxVal) * barW);
         const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : "0";
-        const truncated = d.name.length > 18 ? d.name.slice(0, 18) + "…" : d.name;
         return (
-          <g key={i}>
-            <rect x={labelW} y={y + 9} width={barW} height={8} fill="#f1f5f9" rx={2} />
-            <rect x={labelW} y={y + 9} width={bw} height={8} fill={BLUE} rx={2} />
-            <text x={0} y={y + 17} fontSize={11} fill={MUTED} fontFamily="system-ui">
-              <title>{d.name}</title>{truncated}
-            </text>
-            <text x={valEnd} y={y + 17} textAnchor="end" fontSize={11} fontWeight="600" fill={INK} fontFamily="system-ui">{d.value.toLocaleString()}</text>
-            <text x={pctEnd} y={y + 17} textAnchor="end" fontSize={10} fill={MUTED} fontFamily="system-ui">{pct}%</text>
-          </g>
+          <div
+            key={`${d.name}-${i}`}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr) auto auto",
+              gap: 10,
+              alignItems: "center",
+              padding: "8px 0",
+              borderBottom: i < top.length - 1 ? `1px solid ${BORDER}` : "none",
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: INK, lineHeight: 1.35, overflowWrap: "anywhere" }} title={d.name}>
+                {d.name}
+              </div>
+            </div>
+
+            <div style={{ textAlign: "right", fontSize: 12, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>
+              {d.value.toLocaleString()}
+            </div>
+
+            <div style={{ textAlign: "right", fontSize: 10, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+              {pct}%
+            </div>
+          </div>
         );
       })}
-    </svg>
+    </div>
   );
 }
 
@@ -585,8 +675,8 @@ function SiteBar({ data }: { data: { name: string; value: number }[] }) {
 function DonutChart({ data, centerLabel }: { data: { name: string; value: number; color: string }[]; centerLabel?: string }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return <Empty />;
-  const size = 160; const cx = size / 2; const cy = size / 2;
-  const R = 64; const ri = 40;
+  const size = 148; const cx = size / 2; const cy = size / 2;
+  const R = 60; const ri = 38;
   let angle = -Math.PI / 2;
   const slices = data.map((d) => {
     const sweep = (d.value / total) * 2 * Math.PI;
@@ -600,23 +690,23 @@ function DonutChart({ data, centerLabel }: { data: { name: string; value: number
   });
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
-      <svg viewBox={`0 0 ${size} ${size}`} style={{ width: size, height: size, flexShrink: 0 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap", justifyContent: "center" }}>
+      <svg viewBox={`0 0 ${size} ${size}`} style={{ width: size, height: size, flex: "0 0 auto" }}>
         {slices.map((s, i) => <path key={i} d={s.path} fill={s.color}><title>{s.name}: {s.value.toLocaleString()}</title></path>)}
         {/* Center: LARGE number (dominant) + tiny label (supporting) */}
-        <text x={cx} y={cy - 4} textAnchor="middle" fontSize={22} fontWeight="800" fill={INK} fontFamily="system-ui" letterSpacing="-1">{total.toLocaleString()}</text>
-        <text x={cx} y={cy + 14} textAnchor="middle" fontSize={9} fill={MUTED} opacity={0.65} fontFamily="system-ui" letterSpacing="0.5">{(centerLabel ?? "total").toUpperCase()}</text>
+        <text x={cx} y={cy - 4} textAnchor="middle" fontSize={20} fontWeight="800" fill={INK} fontFamily="system-ui" letterSpacing="-0.8">{total.toLocaleString()}</text>
+        <text x={cx} y={cy + 14} textAnchor="middle" fontSize={8.5} fill={MUTED} opacity={0.65} fontFamily="system-ui" letterSpacing="0.6">{(centerLabel ?? "total").toUpperCase()}</text>
       </svg>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1 }}>
+      <div style={{ display: "grid", gap: 8, flex: "1 1 220px", minWidth: 220 }}>
         {data.map((d, i) => {
           const op = Math.max(0.5, 1 - i * 0.12);
           return (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, opacity: op }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "8px minmax(0, 1fr) auto auto", alignItems: "center", gap: 8, opacity: op }}>
               <div style={{ width: 7, height: 7, borderRadius: "50%", background: d.color, flexShrink: 0 }} />
               {/* Name: small, muted */}
-              <span style={{ fontSize: 11, color: MUTED, flex: 1, lineHeight: 1.3 }}>{d.name}</span>
+              <span style={{ fontSize: 11, color: MUTED, lineHeight: 1.35, minWidth: 0, overflowWrap: "anywhere" }}>{d.name}</span>
               {/* Value: bold, dominant */}
-              <span style={{ fontSize: 14, fontWeight: 800, color: INK, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.3px" }}>{d.value.toLocaleString()}</span>
+              <span style={{ fontSize: 13, fontWeight: 800, color: INK, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.3px" }}>{d.value.toLocaleString()}</span>
               {/* Pct: small, very muted */}
               <span style={{ fontSize: 10, color: MUTED, width: 36, textAlign: "right", opacity: 0.7, fontVariantNumeric: "tabular-nums" }}>{Math.round(d.value / total * 100)}%</span>
             </div>
@@ -1045,7 +1135,7 @@ export function AnalyticsPage() {
   return (
     <AppLayout>
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
-      <main style={{ maxWidth: 1080, margin: "0 auto", padding: "28px 24px" }}>
+      <main style={{ maxWidth: 1120, margin: "0 auto", padding: "28px 20px 40px" }}>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 24 }}>
           <BarChart3 size={18} color={BLUE} />
@@ -1067,7 +1157,7 @@ export function AnalyticsPage() {
           <div style={{ display: "grid", gap: 20 }}>
             {dcError && <div style={{ background: "var(--bg-surface-elevated)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: "12px 16px", color: "var(--muted)", fontSize: 13 }}>Error: {dcError}</div>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14 }}>
               {dcLoading
                 ? [1,2,3,4].map((i) => <div key={i} style={{ background: "var(--bg-surface)", border: `1px solid ${BORDER}`, borderRadius: "var(--radius)", height: 100 }} />)
                 : dcData ? [
@@ -1080,7 +1170,7 @@ export function AnalyticsPage() {
             </div>
 
             {/* Top parts + Status side by side — works with any amount of data */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "stretch" }}>
               <Panel title="Most Transferred Parts" subtitle="Parts with highest outbound volume" action={<RefreshBtn onClick={() => void dcQuery.refetch()} loading={dcLoading} />}>
                 {dcLoading ? <Spinner /> : !dcData?.topParts.length ? <Empty msg="No transfers yet." /> : (
                   <RankedBar data={dcData.topParts.map((p) => ({ name: p.part_number, value: p.qty, label: p.part_name ?? p.part_number }))} />
@@ -1103,7 +1193,7 @@ export function AnalyticsPage() {
             {/* Monthly trend — only shown when 2+ months of data exist */}
             {dcData && dcData.monthly.length >= 2 && (
               <Panel title="Stock-In vs Dispatched — Monthly Trend" subtitle="Serials received at DC vs units dispatched over time">
-                <AreaChart data={dcData.monthly} keys={[{ key: "stockIn", label: "Stocked In", color: BLUE }, { key: "stockOut", label: "Dispatched", color: SLATE }]} height={220} />
+                <AreaChart data={dcData.monthly} keys={[{ key: "stockIn", label: "Stocked In", color: BLUE }, { key: "stockOut", label: "Dispatched", color: SLATE }]} height={200} />
               </Panel>
             )}
           </div>
@@ -1111,7 +1201,7 @@ export function AnalyticsPage() {
 
         {/* ── Upload ───────────────────────────────────────────────────────── */}
         {activeTab === "upload" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "start" }}>
             <Panel title="Upload repair data" subtitle="Fixably or GSX export CSV — columns auto-detected">
               <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
                 {(["fixably", "gsx"] as const).map((t) => (
@@ -1181,7 +1271,7 @@ export function AnalyticsPage() {
             </div>
 
             {demandData && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14 }}>
                 <KpiCard label="Total Parts Used" value={demandData.kpi.totalRepairs.toLocaleString()} sub="across all uploaded data" />
                 <KpiCard label="Unique Parts" value={demandData.kpi.uniqueParts.toLocaleString()} sub="distinct part numbers" />
                 <KpiCard label="Top Site" value={demandData.kpi.topSite ?? "—"} sub="highest repair volume" />
@@ -1190,11 +1280,11 @@ export function AnalyticsPage() {
 
             <Panel title="Monthly Repair Volume" subtitle="Parts consumed per month">
               {demandLoading ? <Spinner /> : !demandData ? <Empty msg="Select filters and click Run Analysis." /> : !demandData.monthly.length ? <Empty msg="No data for selected filters." /> : (
-                <AreaChart data={demandData.monthly.map((d) => ({ month: d.month, qty: d.qty }))} keys={[{ key: "qty", label: "Parts used", color: BLUE }]} height={220} />
+                <AreaChart data={demandData.monthly.map((d) => ({ month: d.month, qty: d.qty }))} keys={[{ key: "qty", label: "Parts used", color: BLUE }]} height={200} />
               )}
             </Panel>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "stretch" }}>
               <Panel title="Top 10 Parts by Demand" subtitle="Highest consumption volume">
                 {demandLoading ? <Spinner /> : !demandData?.topParts.length ? <Empty /> : (
                   <RankedBar data={demandData.topParts} />
@@ -1221,13 +1311,13 @@ export function AnalyticsPage() {
                 <div style={{ marginLeft: "auto" }}><RefreshBtn onClick={() => void loadABC()} loading={abcLoading} /></div>
               </div>
             )}
-            <div style={{ display: "grid", gridTemplateColumns: "380px 1fr", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "stretch" }}>
               <Panel title="ABC Distribution" subtitle="Part count by tier — based on repair demand" action={<RefreshBtn onClick={() => void loadABC()} loading={abcLoading} />}>
                 {abcLoading ? <Spinner /> : !abcData ? <Empty /> : <DonutChart data={abcData.donut} centerLabel="parts" />}
               </Panel>
               {abcData && (
                 <Panel title="Tier Summary" subtitle="A = top 80% of repair volume · B = next 15% · C = bottom 5%">
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
                     {(["A","B","C"] as const).map((tier) => {
                       const count = abcData.rows.filter((r) => r.tier === tier).length;
                       const vol   = abcData.rows.filter((r) => r.tier === tier).reduce((s, r) => s + r.total_qty, 0);
@@ -1289,13 +1379,13 @@ export function AnalyticsPage() {
                 <div style={{ marginLeft: "auto" }}><RefreshBtn onClick={() => void loadVelocity()} loading={velLoading} /></div>
               </div>
             )}
-            <div style={{ display: "grid", gridTemplateColumns: "380px 1fr", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "stretch" }}>
               <Panel title="Velocity Breakdown" subtitle="Parts classified by recency of last repair use" action={<RefreshBtn onClick={() => void loadVelocity()} loading={velLoading} />}>
                 {velLoading ? <Spinner /> : !velData ? <Empty /> : <DonutChart data={velData.donut} centerLabel="parts" />}
               </Panel>
               {velData && (
                 <Panel title="Movement Summary" subtitle="Fast ≤30d · Slow 31–90d · Dead 90d+">
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
                     {velData.donut.map((d) => {
                       const bg = d.color === GREEN ? "var(--bg-surface-elevated)" : d.color === AMBER ? "var(--bg-surface-elevated)" : FAINT;
                       return (
@@ -1353,9 +1443,3 @@ export function AnalyticsPage() {
     </AppLayout>
   );
 }
-
-
-
-
-
-

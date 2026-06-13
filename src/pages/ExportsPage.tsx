@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Download, FileDown } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { getSupabaseClient } from "@/lib/supabase";
+import { api } from "@/lib/api";
 import { AppLayout } from "@/components/AppLayout";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -44,121 +44,75 @@ export function ExportsPage() {
   const [trCount, setTrCount] = useState<number | null>(null);
 
   useEffect(() => {
-    const client = getSupabaseClient();
-    if (!client) return;
-    client.from("sites").select("id,site_name,site_code").eq("is_active", true).eq("is_dc", false).order("site_name")
-      .then(({ data }) => setSites((data ?? []) as Site[]));
+    api.get("/sites").then((data) => setSites((data ?? []) as Site[])).catch(() => {});
   }, []);
 
   async function exportStockedIn() {
     setSiExporting(true); setSiCount(null);
-    const client = getSupabaseClient();
-    if (!client) { setSiExporting(false); return; }
 
-    let q = client
-      .from("serial_numbers")
-      .select(`
-        serial_number, status, stock_in_at,
-        part:parts(part_number, part_name, category),
-        site:sites!current_site_id(site_name, site_code),
-        batch:stock_in_batches(source_type, imported_at)
-      `)
-      .order("stock_in_at", { ascending: false })
-      .limit(10000);
+    try {
+      const rows = await api.get(`/exports/stocked-in?from=${siFrom}&to=${siTo}`) as any[];
+      setSiCount(rows.length);
 
-    if (siFrom) q = q.gte("stock_in_at", siFrom);
-    if (siTo)   q = q.lte("stock_in_at", siTo + "T23:59:59");
-
-    const { data } = await q;
-    const rows = (data ?? []) as any[];
-    setSiCount(rows.length);
-
-    const csv = toCSV(
-      ["Serial Number", "Part Number", "Part Name", "Category", "Status", "Site", "Stock-In Date", "Import Type"],
-      rows.map((r) => {
-        const part = Array.isArray(r.part) ? r.part[0] : r.part;
-        const site = Array.isArray(r.site) ? r.site[0] : r.site;
-        const batch = Array.isArray(r.batch) ? r.batch[0] : r.batch;
-        return [
+      const csv = toCSV(
+        ["Serial Number", "Part Number", "Part Name", "Category", "Status", "Site", "Stock-In Date", "Import Type"],
+        rows.map((r: any) => [
           r.serial_number ?? "",
-          part?.part_number ?? "",
-          part?.part_name ?? "",
-          part?.category ?? "",
+          r.part_number ?? "",
+          r.part_name ?? "",
+          r.category ?? "",
           r.status ?? "",
-          site?.site_name ?? "",
+          r.site_name ?? "",
           formatDate(r.stock_in_at),
-          batch?.source_type ?? "",
-        ];
-      })
-    );
+          r.source_type ?? "",
+        ])
+      );
 
-    downloadCSV(`mdc-stocked-in-${new Date().toISOString().slice(0,10)}.csv`, csv);
+      downloadCSV(`mdc-stocked-in-${new Date().toISOString().slice(0,10)}.csv`, csv);
+    } catch {
+      // silently fail
+    }
     setSiExporting(false);
   }
 
   async function exportStockedOut() {
     setTrExporting(true); setTrCount(null);
-    const client = getSupabaseClient();
-    if (!client) { setTrExporting(false); return; }
 
-    let q = client
-      .from("transfer_items")
-      .select(`
-        qty,
-        part:parts(part_number, part_name, category),
-        serial:serial_numbers(serial_number),
-        transfer:transfers(
-          transfer_no, status, created_at, packed_at,
-          destination:sites!destination_site_id(site_name, site_code),
-          requester:profiles!requested_by(full_name, username)
-        )
-      `)
-      .limit(10000);
+    try {
+      let rows = await api.get("/exports/stocked-out") as any[];
 
-    const { data } = await q;
-    let rows = (data ?? []) as any[];
+      // Apply filters client-side
+      rows = rows.filter((r: any) => {
+        if (trStatus && r.status !== trStatus) return false;
+        if (trFrom && r.created_at < trFrom) return false;
+        if (trTo && r.created_at > trTo + "T23:59:59") return false;
+        if (trSite && r.destination_site_id !== trSite && r.site_code !== trSite) return false;
+        return true;
+      });
 
-    // Apply all filters in a single clean pass
-    rows = rows.filter((r) => {
-      const t = Array.isArray(r.transfer) ? r.transfer[0] : r.transfer;
-      if (!t) return false;
-      if (trStatus && t.status !== trStatus) return false;
-      if (trFrom && t.created_at < trFrom) return false;
-      if (trTo && t.created_at > trTo + "T23:59:59") return false;
-      if (trSite) {
-        const dest = Array.isArray(t.destination) ? t.destination[0] : t.destination;
-        if (dest?.site_code !== trSite && dest?.id !== trSite) return false;
-      }
-      return true;
-    });
+      setTrCount(rows.length);
 
-    setTrCount(rows.length);
-
-    const csv = toCSV(
-      ["Transfer #", "Serial Number", "Part Number", "Part Name", "Category", "Qty", "Destination", "Status", "Created Date", "Packed Date", "Requested By"],
-      rows.map((r) => {
-        const part = Array.isArray(r.part) ? r.part[0] : r.part;
-        const serial = Array.isArray(r.serial) ? r.serial[0] : r.serial;
-        const t = Array.isArray(r.transfer) ? r.transfer[0] : r.transfer;
-        const dest = Array.isArray(t?.destination) ? t.destination[0] : t?.destination;
-        const req = Array.isArray(t?.requester) ? t.requester[0] : t?.requester;
-        return [
-          t?.transfer_no ?? "",
-          serial?.serial_number ?? "",
-          part?.part_number ?? "",
-          part?.part_name ?? "",
-          part?.category ?? "",
+      const csv = toCSV(
+        ["Transfer #", "Serial Number", "Part Number", "Part Name", "Category", "Qty", "Destination", "Status", "Created Date", "Packed Date", "Requested By"],
+        rows.map((r: any) => [
+          r.transfer_no ?? "",
+          r.serial_number ?? "",
+          r.part_number ?? "",
+          r.part_name ?? "",
+          r.category ?? "",
           String(r.qty ?? 1),
-          dest?.site_name ?? "",
-          t?.status ?? "",
-          formatDate(t?.created_at),
-          formatDate(t?.packed_at),
-          req?.full_name ?? req?.username ?? "",
-        ];
-      })
-    );
+          r.destination_site_name ?? "",
+          r.status ?? "",
+          formatDate(r.created_at),
+          formatDate(r.packed_at),
+          r.requested_by_name ?? "",
+        ])
+      );
 
-    downloadCSV(`mdc-stocked-out-${new Date().toISOString().slice(0,10)}.csv`, csv);
+      downloadCSV(`mdc-stocked-out-${new Date().toISOString().slice(0,10)}.csv`, csv);
+    } catch {
+      // silently fail
+    }
     setTrExporting(false);
   }
 

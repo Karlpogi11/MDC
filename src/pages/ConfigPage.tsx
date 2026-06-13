@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from "react";
-import { Upload, Save, Check, Moon, Sun } from "lucide-react";
+import { Upload, Save, Check, Moon, Sun, ToggleLeft, ToggleRight } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { getSupabaseClient } from "@/lib/supabase";
 import { notifyBrandingUpdated } from "@/lib/useBranding";
@@ -188,6 +188,21 @@ export function ConfigPage() {
             <ConfigTextField label="Login notice" hint="Optional message shown below the sign-in form."
               value={val("login_notice")} onChange={(v) => setConfig((c) => ({ ...c, login_notice: v }))}
               onSave={(e) => void handleSave(e, "login_notice")} saving={saving === "login_notice"} saved={saved === "login_notice"} multiline />
+            <Field label="Send email on dispatch" hint="When enabled, an email notification with packing list is sent to the destination site when a transfer is marked In Transit.">
+              <button type="button" role="switch" aria-checked={config.send_email_on_dispatch !== "false"} onClick={() => void (async () => {
+                const next = config.send_email_on_dispatch === "true" ? "false" : "true";
+                setConfig((c) => ({ ...c, send_email_on_dispatch: next }));
+                const err = await saveConfig("send_email_on_dispatch", next, actorId);
+                if (err) setError(err);
+                else { setSaved("send_email_on_dispatch"); setTimeout(() => setSaved(null), 2000); }
+              })()}
+                style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: 0, fontSize: 13, fontWeight: 600, cursor: "pointer", border: "none", background: "transparent", color: "var(--text)" }}>
+                <span style={{ position: "relative", display: "inline-block", width: 40, height: 22, borderRadius: 11, background: config.send_email_on_dispatch !== "false" ? "#22c55e" : "#d1d5db", transition: "background 200ms", flexShrink: 0 }}>
+                  <span style={{ position: "absolute", top: 2, left: config.send_email_on_dispatch !== "false" ? 20 : 2, width: 18, height: 18, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,.2)", transition: "left 200ms" }} />
+                </span>
+                <span style={{ color: config.send_email_on_dispatch !== "false" ? "var(--text)" : "var(--muted)" }}>{config.send_email_on_dispatch !== "false" ? "On" : "Off"}</span>
+              </button>
+            </Field>
           </Section>
         )}
 

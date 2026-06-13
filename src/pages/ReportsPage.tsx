@@ -46,7 +46,8 @@ function TransfersBySiteReport() {
         .from("transfers")
         .select("status, destination_site_id, sites!destination_site_id(site_name, site_code), transfer_items(id)")
         .in("status", ["received", "in_transit"])
-        .gte("created_at", since);
+        .gte("created_at", since)
+        .limit(5000);
       if (err) throw new Error(err.message);
 
       const map = new Map<string, TransferBySiteRow>();

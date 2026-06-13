@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
   const { data: transfer, error: txErr } = await admin
     .from("transfers")
     .select(`
-      id, invoice_ref, created_at, packed_at, notes, box_count, courier, awb,
+      id, invoice_ref, created_at, packed_at, notes, box_count, fixably_series,
       requested_by:profiles!requested_by(full_name, username),
       source_site:sites!source_site_id(site_name, address),
       destination_site:sites!destination_site_id(site_name, address),
@@ -135,8 +135,7 @@ Deno.serve(async (req) => {
   drawText(ctx, `Date: ${dateStr}`, PAGE_W - MARGIN - 110);
   ctx.y -= 13;
 
-  if (t.courier) { drawText(ctx, `Carrier: ${t.courier}`, MARGIN); ctx.y -= 12; }
-  if (t.awb) { drawText(ctx, `Tracking: ${t.awb}`, MARGIN); ctx.y -= 12; }
+  if (t.fixably_series) { drawText(ctx, `Fixably Series: ${t.fixably_series}`, MARGIN); ctx.y -= 12; }
 
   drawLine(ctx); ctx.y -= 13;
 

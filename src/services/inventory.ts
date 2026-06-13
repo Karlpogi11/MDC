@@ -305,7 +305,8 @@ async function fetchInventoryRowsFromBaseTables(
       .from("parts")
       .select("*")
       .eq("is_active", true)
-      .order("part_name", { ascending: true }),
+      .order("part_name", { ascending: true })
+      .limit(10000),
     client
       .from("serial_numbers")
       .select("part_id,status,stock_in_at")

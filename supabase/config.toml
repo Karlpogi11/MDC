@@ -8,3 +8,9 @@ verify_jwt = false
 
 [functions.webhook-dispatch]
 verify_jwt = true
+
+[realtime]
+enabled = true
+# Tables in the supabase_realtime publication determine what's broadcast.
+# Managed via migration: 20260517150000_realtime_transfers_publication.sql
+# and extended by: 20260527030000_realtime_extend.sql

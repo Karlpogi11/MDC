@@ -156,8 +156,7 @@ async function buildPackingListPDF(opts: {
   destSite: string;
   destAddress: string | null;
   requestedBy: string;
-  courier?: string | null;
-  awb?: string | null;
+  fixablySeries?: string | null;
   boxCount?: number | null;
   notes?: string | null;
   logoUrl?: string | null;
@@ -293,8 +292,7 @@ async function buildPackingListPDF(opts: {
     ['INVOICE REF:', opts.invoiceRef || opts.transferNo],
     ['SHIPMENT DATE:', displayDate],
   ];
-  if (opts.courier) metaRows.push(['CARRIER:', opts.courier]);
-  if (opts.awb)     metaRows.push(['TRACKING NUMBER:', opts.awb]);
+  if (opts.fixablySeries) metaRows.push(['FIXABLY SERIES:', opts.fixablySeries]);
 
   metaRows.forEach(([label, value], i) => {
     const rowYmm = headerY + 5 + i * 5.5;
@@ -576,7 +574,7 @@ Deno.serve(async (req) => {
     adminClient
       .from("transfers")
       .select(`
-        id, transfer_no, invoice_ref, status, created_at, courier, awb,
+        id, transfer_no, invoice_ref, status, created_at, fixably_series,
         source_site:sites!source_site_id(site_name),
         destination_site:sites!destination_site_id(site_name, address, contact_emails),
         requested_by_profile:profiles!requested_by(full_name, username),
